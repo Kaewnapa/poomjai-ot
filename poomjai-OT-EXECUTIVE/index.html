@@ -181,7 +181,15 @@ const ENGINE = (() => {
       if (im < 720) return { late: false, ah: Math.ceil((im - 480) / 30) * 0.5, ad: 0 };
       return { late: false, ah: 0, ad: 0 };
     };
-    const otHours = (timeOut, timeIn, iso, shift, skipped) => {
+    // โอทีก่อนเข้างาน (เช่น ทำความสะอาด 07:00–08:00) — เฉพาะพนักงานที่ระบุ: รหัส → เวลาเริ่มนับ (นาที)
+    const EARLY_OT = { '630013': 420 };
+    const earlyOt = (timeIn, shift, id) => {
+      const st = EARLY_OT[String(id || '')]; if (st == null || shift === 'night') return 0;
+      const i = pT(timeIn); if (i === null) return 0;
+      const d = 480 - Math.max(st, Math.ceil(i / 30) * 30); return d > 0 ? Math.floor(d / 30) * 0.5 : 0;
+    };
+    const otHours = (timeOut, timeIn, iso, shift, skipped, id) => otCore(timeOut, timeIn, iso, shift, skipped) + (pT(timeOut) === null ? 0 : earlyOt(timeIn, shift, id));
+    const otCore = (timeOut, timeIn, iso, shift, skipped) => {
       let o = pT(timeOut); if (o === null) return 0; const i = pT(timeIn);
       if (isWeekend(iso)) {
         if (i === null) return 0;
@@ -243,7 +251,7 @@ const ENGINE = (() => {
         const lt = r.leaveType || hr.leaveType || ''; const ld = r.leaveDuration || hr.leaveDuration || '';
         if (r.normalAttend || (lt && (ld || 'day') === 'day')) continue;
         const tin = r.timeIn || hr.actualTimeIn || '', tout = r.timeOut || '';
-        const ot = otHours(tout, tin, iso, r.shift || deriveShift(tin, tout, id), !!r.skippedBreak);
+        const ot = otHours(tout, tin, iso, r.shift || deriveShift(tin, tout, id), !!r.skippedBreak, id);
         if (ot > 0) { tot += ot; days++; }
       }
       return { ot: tot, otDays: days };
@@ -280,7 +288,7 @@ const ENGINE = (() => {
         const tin = r.timeIn || hr.actualTimeIn || '', tout = r.timeOut || '';
         const wk = isWeekend(iso), holiday = hol.has(iso);
         const shift = r.shift || deriveShift(tin, tout, id);
-        const ot = (r.normalAttend || (lt && ld === 'day')) ? 0 : otHours(tout, tin, iso, shift, !!r.skippedBreak);
+        const ot = (r.normalAttend || (lt && ld === 'day')) ? 0 : otHours(tout, tin, iso, shift, !!r.skippedBreak, id);
         const note = (r.hrNote || r.reason || '').trim();
         let late = false, ah = 0, ad = 0, absent = false;
         const past = iso < todayIso;
