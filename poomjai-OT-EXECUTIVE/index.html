@@ -421,8 +421,41 @@ const mShort = (p) => { const [y, m] = p.split('-').map(Number); return `${TMS[m
 const daysTxt = (d, h) => { let s = `${fmt(d)} วัน`; if (h > 0) s += ` (+${fmt(h)} ชม.)`; return s; };
 
 const S = { data: null, month: '', group: 'ALL', deptOpen: '', sortKey: 'ot', loading: false, scope: null };
+const ALL_KEYS = [...Object.keys(ACCESS), '092525'];
+const KEY_INFO = { '092525': 'ฝ่ายบุคคล (Admin)', 'PJ2569': 'ผู้บริหาร — ใช้กับหน้าผู้บริหาร, หน้า Admin (ดูอย่างเดียว) และรายงานประจำวัน' };
 if (MODE === 'daily') { Object.keys(ACCESS).forEach(k => delete ACCESS[k]); ACCESS['092525'] = null; ACCESS['PJ2569'] = null; }
-const findCode = (v) => Object.keys(ACCESS).find(k => k.toUpperCase() === String(v || '').trim().toUpperCase());
+// รหัสที่ถูกเปลี่ยนแล้ว เก็บใน Firebase: accessCodes/{รหัสเดิม} = รหัสใหม่ (ถ้าเปลี่ยนแล้ว รหัสเดิมใช้ไม่ได้)
+let CODE_OVR = {};
+const effCode = (k) => String(CODE_OVR[k] || k).trim();
+const loadCodes = () => fetch(`${DB}/accessCodes.json`).then(r => r.json()).then(v => { CODE_OVR = v || {}; }).catch(() => {});
+const findCode = (v) => Object.keys(ACCESS).find(k => effCode(k).toUpperCase() === String(v || '').trim().toUpperCase());
+function openChPw() {
+  const key = S.key; if (!key) return;
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:9999';
+  box.innerHTML = `<div style="background:#fff;border-radius:14px;padding:22px;width:min(380px,92vw);box-shadow:0 10px 40px rgba(0,0,0,.25)">
+    <h3 style="margin:0 0 6px">🔑 เปลี่ยนรหัสเข้าสู่ระบบ</h3>
+    <div class="muted" style="font-size:13px;margin-bottom:12px">${esc(KEY_INFO[key] || ('รหัสของ ' + (ACCESS[key] ? ACCESS[key].join(', ') : key)))}</div>
+    <input id="np1" type="password" placeholder="รหัสใหม่ (อย่างน้อย 4 ตัว)" style="width:100%;padding:10px;margin-bottom:8px;border:1px solid #ccc;border-radius:8px;box-sizing:border-box">
+    <input id="np2" type="password" placeholder="ยืนยันรหัสใหม่" style="width:100%;padding:10px;margin-bottom:8px;border:1px solid #ccc;border-radius:8px;box-sizing:border-box">
+    <div id="npMsg" style="font-size:13px;font-weight:600;min-height:18px;margin-bottom:8px"></div>
+    <div style="display:flex;gap:8px"><button id="npSave">บันทึก</button><button id="npClose" class="ghost">ปิด</button></div></div>`;
+  document.body.appendChild(box);
+  const msg = (t, ok) => { const m = box.querySelector('#npMsg'); m.textContent = t; m.style.color = ok ? '#2e7d32' : '#c62828'; };
+  box.querySelector('#npClose').onclick = () => box.remove();
+  box.querySelector('#np1').focus();
+  box.querySelector('#npSave').onclick = () => {
+    const a = box.querySelector('#np1').value.trim(), b = box.querySelector('#np2').value.trim();
+    if (a.length < 4) return msg('รหัสต้องมีอย่างน้อย 4 ตัวอักษร');
+    if (a !== b) return msg('รหัสทั้ง 2 ช่องไม่ตรงกัน');
+    loadCodes().then(() => {
+      if (ALL_KEYS.some(k => k !== key && effCode(k).toUpperCase() === a.toUpperCase())) return msg('ใช้รหัสนี้ไม่ได้ (ซ้ำกับรหัสอื่น)');
+      return fetch(`${DB}/accessCodes/${encodeURIComponent(key)}.json`, { method: 'PUT', body: JSON.stringify(a) })
+        .then(r => { if (!r.ok) throw 0; CODE_OVR[key] = a; msg('✓ เปลี่ยนรหัสเรียบร้อย ครั้งต่อไปใช้รหัสใหม่เข้าสู่ระบบ', true); box.querySelector('#np1').value = ''; box.querySelector('#np2').value = ''; })
+        .catch(() => msg('บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'));
+    });
+  };
+}
 
 // ---------- login ----------
 function showLogin() {
@@ -435,11 +468,11 @@ function showLogin() {
     <button id="go">เข้าสู่ระบบ</button>
     <div id="err" class="err"></div>
   </div></div>`;
-  const go = () => {
+  const go = () => loadCodes().then(() => {
     const code = findCode($('#pw').value);
-    if (code) { S.scope = ACCESS[code]; S.group = 'ALL'; S.dept = ''; try { sessionStorage.setItem(MODE + 'OK', code); } catch (e) {} start(); }
+    if (code) { S.key = code; S.scope = ACCESS[code]; S.group = 'ALL'; S.dept = ''; try { sessionStorage.setItem(MODE + 'OK', code); } catch (e) {} start(); }
     else $('#err').textContent = 'รหัสไม่ถูกต้อง';
-  };
+  });
   $('#go').onclick = go; $('#pw').onkeydown = (e) => { if (e.key === 'Enter') go(); };
   $('#pw').focus();
 }
@@ -529,6 +562,7 @@ function render() {
       <label class="rng">ถึง <select id="month">${S.monthsAvail.slice().reverse().map(m => `<option value="${m}" ${m === month ? 'selected' : ''}>${mLong(m)}</option>`).join('')}</select></label>
       <button id="refresh" class="ghost" title="ดึงข้อมูลล่าสุด">↻ อัปเดต</button>
       <button id="print" class="ghost">🖨 พิมพ์ / PDF</button>
+      <button id="chpw" class="ghost">🔑 เปลี่ยนรหัส</button>
       <button id="logout" class="ghost">ออก</button>
     </div>
   </header>
@@ -582,6 +616,7 @@ function render() {
   $('#from').onchange = (e) => { S.from = e.target.value; if (S.from > S.month) S.month = S.from; render(); };
   $('#refresh').onclick = () => start();
   $('#print').onclick = () => window.print();
+  $('#chpw').onclick = openChPw;
   $('#logout').onclick = () => { try { sessionStorage.removeItem(MODE + 'OK'); } catch (e) {} showLogin(); };
   document.querySelectorAll('.chip[data-g]').forEach(b => b.onclick = () => { S.group = b.dataset.g; render(); });
   document.querySelectorAll('.chip[data-d]').forEach(b => b.onclick = () => { S.dept = b.dataset.d; render(); });
@@ -708,7 +743,7 @@ function renderDay() {
       <a class="ghost lbtn" href="./">← หน้า Admin</a>
       <button class="ghost" id="dPrev">‹ วันก่อน</button><input type="date" id="dPick" value="${iso}" max="${S.data.todayIso}"><button class="ghost" id="dNext">วันถัดไป ›</button>
       <button class="ghost" id="dLast">ล่าสุด</button>
-      <button id="refresh" class="ghost">↻ อัปเดต</button><button id="print" class="ghost">🖨 พิมพ์ / PDF</button><button id="logout" class="ghost">ออก</button></div>
+      <button id="refresh" class="ghost">↻ อัปเดต</button><button id="print" class="ghost">🖨 พิมพ์ / PDF</button><button id="chpw" class="ghost">🔑 เปลี่ยนรหัส</button><button id="logout" class="ghost">ออก</button></div>
   </header>
   ${navChips()}
   ${noData ? `<div class="warnbox">ยังไม่มีข้อมูลเวลาสแกนของวันนี้ (นำเข้าใบลงเวลาล่าสุดถึง ${thDate(S.lastScan)}) — หมวด "ทำโอทีแต่ไม่ได้ขอ" และ "อนุมัติแต่ไม่ได้ทำ" จะยังไม่ถูกต้อง</div>` : ''}
@@ -728,6 +763,7 @@ function renderDay() {
   $('#dLast').onclick = () => { S.day = S.lastScan; render(); };
   $('#refresh').onclick = () => { dayCache.clear(); start(); };
   $('#print').onclick = () => window.print();
+  $('#chpw').onclick = openChPw;
   $('#logout').onclick = () => { try { sessionStorage.removeItem(MODE + 'OK'); } catch (e) {} showLogin(); };
   document.querySelectorAll('.chip[data-g]').forEach(b => b.onclick = () => { S.group = b.dataset.g; render(); });
   document.querySelectorAll('.chip[data-d]').forEach(b => b.onclick = () => { S.dept = b.dataset.d; render(); });
@@ -1071,6 +1107,6 @@ function bindTips() {
 }
 
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#drawer')) $('#drawer').innerHTML = ''; });
-(function boot() { let code = ''; try { code = findCode(sessionStorage.getItem(MODE + 'OK')); } catch (e) {} if (code) { S.scope = ACCESS[code]; start(); } else showLogin(); })();
+(function boot() { let code = ''; try { code = sessionStorage.getItem(MODE + 'OK') || ''; } catch (e) {} if (code && Object.prototype.hasOwnProperty.call(ACCESS, code)) { S.key = code; S.scope = ACCESS[code]; start(); } else showLogin(); })();
 
 </script></body></html>

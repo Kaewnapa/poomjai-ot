@@ -78,7 +78,7 @@ footer{margin-top:6px;font-size:12px}
 .top li.click{cursor:pointer}.top li.click:hover{background:#eaf2fd}
 .cal-sheet{width:min(1100px,100%)}
 .cal-nav{display:flex;align-items:center;justify-content:center;gap:14px;margin:4px 0 12px}.cal-nav button:disabled{opacity:.35;cursor:default}
-.cal-sum{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.cal-sum{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-bottom:12px}
 .cal-sum div{background:#f7f9fb;border-radius:10px;padding:8px 12px}.cal-sum span{display:block;font-size:12px;color:var(--ink2)}.cal-sum b{font-size:16px}
 .cal-wrap{overflow-x:auto}.cal{display:grid;grid-template-columns:repeat(7,minmax(118px,1fr));gap:4px;min-width:840px}
 .wh{text-align:center;font-weight:600;font-size:12.5px;color:var(--ink2);padding:4px 0}.wh.we{color:#c62828}
@@ -119,6 +119,10 @@ input[type=date]{padding:7px 10px;border:1px solid var(--line);border-radius:8px
 .jsum{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:var(--ink2);margin-bottom:8px}.jsum b{color:var(--ink)}.jsum .warn b{color:var(--warn)}
 .jcode{font-variant-numeric:tabular-nums;letter-spacing:.2px}
 .t-sat{background:#e6f4d7;color:#3d6b12}.t-sun{background:#fde2ef;color:#a3215f}.t-adv{background:#e3f0fb;color:#0f4a96}
+.cov{margin:4px 0 12px}.cov summary{cursor:pointer;font-size:13px;color:var(--ink2)}.cov summary b{color:var(--warn)}
+.stack3{display:inline-flex;width:160px;height:8px;border-radius:4px;overflow:hidden;background:#eef1f5;vertical-align:middle}.stack3 i{display:block;height:100%;border-radius:0;width:0}
+.jdet{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin:4px 0 6px}.jdet h3{font-size:14px;margin-bottom:6px}
+.jline{display:grid;grid-template-columns:150px 1fr 80px 40px;gap:8px;align-items:center;font-size:13px;padding:3px 0}.jline .pbar{width:100%}
 @media (max-width:1000px){.dcats{grid-template-columns:repeat(3,minmax(0,1fr))}.kpis{grid-template-columns:repeat(4,1fr)}.factories{grid-template-columns:repeat(2,1fr)}.grid2{grid-template-columns:1fr}.tops{grid-template-columns:repeat(2,1fr)}}
 @media (max-width:560px){.dcats{grid-template-columns:repeat(2,minmax(0,1fr))}.cal-sum{grid-template-columns:repeat(2,minmax(0,1fr))}.kpis{grid-template-columns:repeat(2,1fr)}.factories,.tops{grid-template-columns:1fr}.top h1{font-size:19px}.bar-row{grid-template-columns:110px 1fr 54px}}
 @media print{body{background:#fff}.no-print,#drawer,.tip{display:none!important}#app{padding:0;max-width:none}.card,.kpi,.fcard{break-inside:avoid;box-shadow:none}.kpis{grid-template-columns:repeat(7,1fr)}}
@@ -177,7 +181,15 @@ const ENGINE = (() => {
       if (im < 720) return { late: false, ah: Math.ceil((im - 480) / 30) * 0.5, ad: 0 };
       return { late: false, ah: 0, ad: 0 };
     };
-    const otHours = (timeOut, timeIn, iso, shift, skipped) => {
+    // โอทีก่อนเข้างาน (เช่น ทำความสะอาด 07:00–08:00) — เฉพาะพนักงานที่ระบุ: รหัส → เวลาเริ่มนับ (นาที)
+    const EARLY_OT = { '630013': 420 };
+    const earlyOt = (timeIn, shift, id) => {
+      const st = EARLY_OT[String(id || '')]; if (st == null || shift === 'night') return 0;
+      const i = pT(timeIn); if (i === null) return 0;
+      const d = 480 - Math.max(st, Math.ceil(i / 30) * 30); return d > 0 ? Math.floor(d / 30) * 0.5 : 0;
+    };
+    const otHours = (timeOut, timeIn, iso, shift, skipped, id) => otCore(timeOut, timeIn, iso, shift, skipped) + (pT(timeOut) === null ? 0 : earlyOt(timeIn, shift, id));
+    const otCore = (timeOut, timeIn, iso, shift, skipped) => {
       let o = pT(timeOut); if (o === null) return 0; const i = pT(timeIn);
       if (isWeekend(iso)) {
         if (i === null) return 0;
@@ -239,7 +251,7 @@ const ENGINE = (() => {
         const lt = r.leaveType || hr.leaveType || ''; const ld = r.leaveDuration || hr.leaveDuration || '';
         if (r.normalAttend || (lt && (ld || 'day') === 'day')) continue;
         const tin = r.timeIn || hr.actualTimeIn || '', tout = r.timeOut || '';
-        const ot = otHours(tout, tin, iso, r.shift || deriveShift(tin, tout, id), !!r.skippedBreak);
+        const ot = otHours(tout, tin, iso, r.shift || deriveShift(tin, tout, id), !!r.skippedBreak, id);
         if (ot > 0) { tot += ot; days++; }
       }
       return { ot: tot, otDays: days };
@@ -276,7 +288,7 @@ const ENGINE = (() => {
         const tin = r.timeIn || hr.actualTimeIn || '', tout = r.timeOut || '';
         const wk = isWeekend(iso), holiday = hol.has(iso);
         const shift = r.shift || deriveShift(tin, tout, id);
-        const ot = (r.normalAttend || (lt && ld === 'day')) ? 0 : otHours(tout, tin, iso, shift, !!r.skippedBreak);
+        const ot = (r.normalAttend || (lt && ld === 'day')) ? 0 : otHours(tout, tin, iso, shift, !!r.skippedBreak, id);
         const note = (r.hrNote || r.reason || '').trim();
         let late = false, ah = 0, ad = 0, absent = false;
         const past = iso < todayIso;
@@ -409,8 +421,41 @@ const mShort = (p) => { const [y, m] = p.split('-').map(Number); return `${TMS[m
 const daysTxt = (d, h) => { let s = `${fmt(d)} วัน`; if (h > 0) s += ` (+${fmt(h)} ชม.)`; return s; };
 
 const S = { data: null, month: '', group: 'ALL', deptOpen: '', sortKey: 'ot', loading: false, scope: null };
+const ALL_KEYS = [...Object.keys(ACCESS), '092525'];
+const KEY_INFO = { '092525': 'ฝ่ายบุคคล (Admin)', 'PJ2569': 'ผู้บริหาร — ใช้กับหน้าผู้บริหาร, หน้า Admin (ดูอย่างเดียว) และรายงานประจำวัน' };
 if (MODE === 'daily') { Object.keys(ACCESS).forEach(k => delete ACCESS[k]); ACCESS['092525'] = null; ACCESS['PJ2569'] = null; }
-const findCode = (v) => Object.keys(ACCESS).find(k => k.toUpperCase() === String(v || '').trim().toUpperCase());
+// รหัสที่ถูกเปลี่ยนแล้ว เก็บใน Firebase: accessCodes/{รหัสเดิม} = รหัสใหม่ (ถ้าเปลี่ยนแล้ว รหัสเดิมใช้ไม่ได้)
+let CODE_OVR = {};
+const effCode = (k) => String(CODE_OVR[k] || k).trim();
+const loadCodes = () => fetch(`${DB}/accessCodes.json`).then(r => r.json()).then(v => { CODE_OVR = v || {}; }).catch(() => {});
+const findCode = (v) => Object.keys(ACCESS).find(k => effCode(k).toUpperCase() === String(v || '').trim().toUpperCase());
+function openChPw() {
+  const key = S.key; if (!key) return;
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:9999';
+  box.innerHTML = `<div style="background:#fff;border-radius:14px;padding:22px;width:min(380px,92vw);box-shadow:0 10px 40px rgba(0,0,0,.25)">
+    <h3 style="margin:0 0 6px">🔑 เปลี่ยนรหัสเข้าสู่ระบบ</h3>
+    <div class="muted" style="font-size:13px;margin-bottom:12px">${esc(KEY_INFO[key] || ('รหัสของ ' + (ACCESS[key] ? ACCESS[key].join(', ') : key)))}</div>
+    <input id="np1" type="password" placeholder="รหัสใหม่ (อย่างน้อย 4 ตัว)" style="width:100%;padding:10px;margin-bottom:8px;border:1px solid #ccc;border-radius:8px;box-sizing:border-box">
+    <input id="np2" type="password" placeholder="ยืนยันรหัสใหม่" style="width:100%;padding:10px;margin-bottom:8px;border:1px solid #ccc;border-radius:8px;box-sizing:border-box">
+    <div id="npMsg" style="font-size:13px;font-weight:600;min-height:18px;margin-bottom:8px"></div>
+    <div style="display:flex;gap:8px"><button id="npSave">บันทึก</button><button id="npClose" class="ghost">ปิด</button></div></div>`;
+  document.body.appendChild(box);
+  const msg = (t, ok) => { const m = box.querySelector('#npMsg'); m.textContent = t; m.style.color = ok ? '#2e7d32' : '#c62828'; };
+  box.querySelector('#npClose').onclick = () => box.remove();
+  box.querySelector('#np1').focus();
+  box.querySelector('#npSave').onclick = () => {
+    const a = box.querySelector('#np1').value.trim(), b = box.querySelector('#np2').value.trim();
+    if (a.length < 4) return msg('รหัสต้องมีอย่างน้อย 4 ตัวอักษร');
+    if (a !== b) return msg('รหัสทั้ง 2 ช่องไม่ตรงกัน');
+    loadCodes().then(() => {
+      if (ALL_KEYS.some(k => k !== key && effCode(k).toUpperCase() === a.toUpperCase())) return msg('ใช้รหัสนี้ไม่ได้ (ซ้ำกับรหัสอื่น)');
+      return fetch(`${DB}/accessCodes/${encodeURIComponent(key)}.json`, { method: 'PUT', body: JSON.stringify(a) })
+        .then(r => { if (!r.ok) throw 0; CODE_OVR[key] = a; msg('✓ เปลี่ยนรหัสเรียบร้อย ครั้งต่อไปใช้รหัสใหม่เข้าสู่ระบบ', true); box.querySelector('#np1').value = ''; box.querySelector('#np2').value = ''; })
+        .catch(() => msg('บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'));
+    });
+  };
+}
 
 // ---------- login ----------
 function showLogin() {
@@ -423,11 +468,11 @@ function showLogin() {
     <button id="go">เข้าสู่ระบบ</button>
     <div id="err" class="err"></div>
   </div></div>`;
-  const go = () => {
+  const go = () => loadCodes().then(() => {
     const code = findCode($('#pw').value);
-    if (code) { S.scope = ACCESS[code]; S.group = 'ALL'; S.dept = ''; try { sessionStorage.setItem(MODE + 'OK', code); } catch (e) {} start(); }
+    if (code) { S.key = code; S.scope = ACCESS[code]; S.group = 'ALL'; S.dept = ''; try { sessionStorage.setItem(MODE + 'OK', code); } catch (e) {} start(); }
     else $('#err').textContent = 'รหัสไม่ถูกต้อง';
-  };
+  });
   $('#go').onclick = go; $('#pw').onkeydown = (e) => { if (e.key === 'Enter') go(); };
   $('#pw').focus();
 }
@@ -517,6 +562,7 @@ function render() {
       <label class="rng">ถึง <select id="month">${S.monthsAvail.slice().reverse().map(m => `<option value="${m}" ${m === month ? 'selected' : ''}>${mLong(m)}</option>`).join('')}</select></label>
       <button id="refresh" class="ghost" title="ดึงข้อมูลล่าสุด">↻ อัปเดต</button>
       <button id="print" class="ghost">🖨 พิมพ์ / PDF</button>
+      <button id="chpw" class="ghost">🔑 เปลี่ยนรหัส</button>
       <button id="logout" class="ghost">ออก</button>
     </div>
   </header>
@@ -554,7 +600,7 @@ function render() {
   <section class="card">
     <div class="card-h"><h2>อันดับพนักงาน (Top 5 ต่อหมวด)</h2><span class="muted">${gLabel} · ${rangeShort(from, month)}</span></div>
     <div class="tops">
-      ${top5(recs, 'OT สูงสุด', r => r.ot, r => `${fmt(r.ot)} ชม.`)}
+      ${top5(recs, 'OT สูงสุด', r => r.ot, r => `${fmt(r.ot)} ชม. · ${fmt(empPct(r, from, month), 0)}%`)}
       ${top5(recs, 'มาสายสูงสุด', r => r.late, r => `${fmt(r.late, 0)} ครั้ง`)}
       ${top5(recs, 'ขาดงานสูงสุด', r => r.absentDays + r.absentHours / 8, r => daysTxt(r.absentDays, r.absentHours))}
       ${top5(recs, 'ลาป่วยสูงสุด', r => r.sick, r => `${fmt(r.sick)} วัน`)}
@@ -570,6 +616,7 @@ function render() {
   $('#from').onchange = (e) => { S.from = e.target.value; if (S.from > S.month) S.month = S.from; render(); };
   $('#refresh').onclick = () => start();
   $('#print').onclick = () => window.print();
+  $('#chpw').onclick = openChPw;
   $('#logout').onclick = () => { try { sessionStorage.removeItem(MODE + 'OK'); } catch (e) {} showLogin(); };
   document.querySelectorAll('.chip[data-g]').forEach(b => b.onclick = () => { S.group = b.dataset.g; render(); });
   document.querySelectorAll('.chip[data-d]').forEach(b => b.onclick = () => { S.dept = b.dataset.d; render(); });
@@ -578,6 +625,7 @@ function render() {
   document.querySelectorAll('[data-sort]').forEach(el => el.onclick = () => { S.sortKey = el.dataset.sort; render(); });
   bindMonthCard('main', (m) => { S.month = m; S.from = m; render(); window.scrollTo(0, 0); });
   document.querySelectorAll('[data-job]').forEach(el => el.onclick = () => openJob(el.dataset.job));
+  const jc = document.getElementById('jobCsv'); if (jc) jc.onclick = jobCsv;
   const js = document.getElementById('jobSearch'); if (js) js.oninput = (ev) => { S.jobQ = ev.target.value; const box = document.getElementById('jobBody'); box.innerHTML = jobRows(S._jobs); box.querySelectorAll('[data-job]').forEach(el => el.onclick = () => openJob(el.dataset.job)); };
   bindTips(); bindEmp();
 }
@@ -695,7 +743,7 @@ function renderDay() {
       <a class="ghost lbtn" href="./">← หน้า Admin</a>
       <button class="ghost" id="dPrev">‹ วันก่อน</button><input type="date" id="dPick" value="${iso}" max="${S.data.todayIso}"><button class="ghost" id="dNext">วันถัดไป ›</button>
       <button class="ghost" id="dLast">ล่าสุด</button>
-      <button id="refresh" class="ghost">↻ อัปเดต</button><button id="print" class="ghost">🖨 พิมพ์ / PDF</button><button id="logout" class="ghost">ออก</button></div>
+      <button id="refresh" class="ghost">↻ อัปเดต</button><button id="print" class="ghost">🖨 พิมพ์ / PDF</button><button id="chpw" class="ghost">🔑 เปลี่ยนรหัส</button><button id="logout" class="ghost">ออก</button></div>
   </header>
   ${navChips()}
   ${noData ? `<div class="warnbox">ยังไม่มีข้อมูลเวลาสแกนของวันนี้ (นำเข้าใบลงเวลาล่าสุดถึง ${thDate(S.lastScan)}) — หมวด "ทำโอทีแต่ไม่ได้ขอ" และ "อนุมัติแต่ไม่ได้ทำ" จะยังไม่ถูกต้อง</div>` : ''}
@@ -715,6 +763,7 @@ function renderDay() {
   $('#dLast').onclick = () => { S.day = S.lastScan; render(); };
   $('#refresh').onclick = () => { dayCache.clear(); start(); };
   $('#print').onclick = () => window.print();
+  $('#chpw').onclick = openChPw;
   $('#logout').onclick = () => { try { sessionStorage.removeItem(MODE + 'OK'); } catch (e) {} showLogin(); };
   document.querySelectorAll('.chip[data-g]').forEach(b => b.onclick = () => { S.group = b.dataset.g; render(); });
   document.querySelectorAll('.chip[data-d]').forEach(b => b.onclick = () => { S.dept = b.dataset.d; render(); });
@@ -820,6 +869,15 @@ function trendChart() {
 }
 
 // ---------- % OT ----------
+// วันทำงานปกติ (จ.–ศ. ไม่รวมวันหยุดบริษัท) ในช่วงเดือน — นับตั้งแต่วันเริ่มงานถ้าเริ่มกลางช่วง, เดือนปัจจุบันนับถึงเมื่อวาน
+function workDaysBetween(from, to, startIso) {
+  let n = 0; const today = S.data.todayIso;
+  rangeOf(from, to).forEach(p => { const [y, m] = p.split('-').map(Number); const nd = new Date(y, m, 0).getDate();
+    for (let d = 1; d <= nd; d++) { const iso = `${p}-${String(d).padStart(2, '0')}`; if (iso >= today) break; if (startIso && iso < startIso) continue;
+      const wd = new Date(y, m - 1, d).getDay(); if (wd === 0 || wd === 6 || S.holidays.has(iso)) continue; n++; } });
+  return n;
+}
+const empPct = (r, from, to) => { const wd = workDaysBetween(from, to, S.data.E.startOf(r.empId)); return wd ? r.ot / (wd * 8) * 100 : 0; };
 function workDaysInView() {
   let n = 0; const today = S.data.todayIso;
   rangeOf(S.from || S.month, S.month).forEach(p => { const [y, m] = p.split('-').map(Number); const nd = new Date(y, m, 0).getDate();
@@ -858,8 +916,10 @@ function buildJobs(recs) {
   // รหัสจ็อบเต็มทั้งหมด (ใช้จับคู่เลข 6 หลักที่ไม่มีหัว)
   const known = new Set(); items.forEach(it => extractJobs(it.text).codes.forEach(c => known.add(c)));
   const bySuffix = {}; known.forEach(c => { const s = c.split('-')[1]; (bySuffix[s] = bySuffix[s] || new Set()).add(c); });
-  const jobs = new Map(); const add = (key, label, kind, it, h) => { let j = jobs.get(key); if (!j) { j = { key, label, kind, hours: 0, people: new Map(), days: 0, depts: {} }; jobs.set(key, j); }
-    j.hours += h; j.days += 1; j.depts[it.dept] = (j.depts[it.dept] || 0) + h;
+  const cov = {}; // การระบุงานแยกแผนก
+  const jobs = new Map(); const add = (key, label, kind, it, h) => { let j = jobs.get(key); if (!j) { j = { key, label, kind, hours: 0, people: new Map(), days: 0, depts: {}, months: {} }; jobs.set(key, j); }
+    j.hours += h; j.days += 1; j.depts[it.dept] = (j.depts[it.dept] || 0) + h; const mo = it.iso.slice(0, 7); j.months[mo] = (j.months[mo] || 0) + h;
+    const dc = cov[it.dept] || (cov[it.dept] = { job: 0, text: 0, none: 0 }); dc[kind] += h;
     const p = j.people.get(it.empId) || { empId: it.empId, name: it.name, dept: it.dept, hours: 0, days: [] }; p.hours += h; p.days.push(it.iso); j.people.set(it.empId, p); };
   items.forEach(it => {
     const { codes, bare } = extractJobs(it.text); const all = new Set(codes);
@@ -871,34 +931,61 @@ function buildJobs(recs) {
   });
   const totalH = items.reduce((s, it) => s + it.ot, 0);
   const list = [...jobs.values()].sort((a, b) => b.hours - a.hours).map(j => ({ ...j, pct: totalH ? j.hours / totalH * 100 : 0, nPeople: j.people.size, mainDept: Object.entries(j.depts).sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 2).join(', ') }));
-  return { list, totalH, jobH: list.filter(j => j.kind === 'job').reduce((s, j) => s + j.hours, 0), noneH: (jobs.get('__none') || { hours: 0 }).hours };
+  return { cov, list, totalH, jobH: list.filter(j => j.kind === 'job').reduce((s, j) => s + j.hours, 0), noneH: (jobs.get('__none') || { hours: 0 }).hours };
 }
 function jobRows(J) {
   const q = (S.jobQ || '').trim().toLowerCase();
   const L = J.list.filter(j => !q || j.label.toLowerCase().includes(q) || j.mainDept.toLowerCase().includes(q));
   const shown = q ? L : L.slice(0, 25);
-  if (!shown.length) return '<tr><td colspan="6" class="empty">ไม่พบ</td></tr>';
+  if (!shown.length) return '<tr><td colspan="5" class="empty">ไม่พบ</td></tr>';
   const max = Math.max(...shown.map(j => j.pct), 1);
   return shown.map(j => `<tr class="click" data-job="${esc(j.key)}"><td>${j.kind === 'job' ? `<b class="jcode">${esc(j.label)}</b>` : j.kind === 'none' ? `<span class="muted">${esc(j.label)}</span>` : esc(j.label)}</td>
-    <td class="num strong">${fmt(j.hours)}</td><td class="num"><span class="pbar"><i style="width:${j.pct / max * 100}%"></i></span>${fmt(j.pct)}%</td><td class="num">${j.nPeople}</td><td class="num">${j.days}</td><td class="note-c">${esc(j.mainDept)}</td></tr>`).join('')
-    + (!q && L.length > 25 ? `<tr><td colspan="6" class="muted" style="text-align:center">แสดง 25 อันดับแรกจาก ${L.length} รายการ — พิมพ์ค้นหาเพื่อดูรายการอื่น</td></tr>` : '');
+    <td class="num strong">${fmt(j.hours)}</td><td class="num"><span class="pbar"><i style="width:${j.pct / max * 100}%"></i></span>${fmt(j.pct)}%</td><td class="num">${j.nPeople}</td><td class="note-c">${esc(j.mainDept)}</td></tr>`).join('')
+    + (!q && L.length > 25 ? `<tr><td colspan="5" class="muted" style="text-align:center">แสดง 25 อันดับแรกจาก ${L.length} รายการ — พิมพ์ค้นหาเพื่อดูรายการอื่น</td></tr>` : '');
 }
 function jobCard(recs) {
   const J = buildJobs(recs); S._jobs = J;
   if (!J.totalH) return '';
   return `<section class="card"><div class="card-h"><div><h2>OT แยกตามจ็อบ / งานที่ทำ</h2>
     <div class="muted">จากหมายเหตุ/เลขจ็อบที่พนักงานกรอกในวันที่ทำ OT · เลขจ็อบที่เขียนต่างกันเล็กน้อย (เช่น 4-123456 กับ 04-123456) รวมเป็นจ็อบเดียว · วันที่ใส่หลายจ็อบแบ่งชั่วโมงเท่ากัน</div></div>
-    <input id="jobSearch" class="jsearch no-print" placeholder="ค้นหาจ็อบ / งาน / แผนก" value="${esc(S.jobQ || '')}"></div>
+    <div class="actions no-print"><input id="jobSearch" class="jsearch" placeholder="ค้นหาจ็อบ / งาน / แผนก" value="${esc(S.jobQ || '')}"><button class="ghost" id="jobCsv">⬇ ดาวน์โหลด (Excel)</button></div></div>
     <div class="jsum"><span>OT รวม <b>${fmt(J.totalH)}</b> ชม.</span><span>ระบุเลขจ็อบ <b>${fmt(J.totalH ? J.jobH / J.totalH * 100 : 0)}%</b></span><span>ระบุเป็นข้อความ <b>${fmt(J.totalH ? (J.totalH - J.jobH - J.noneH) / J.totalH * 100 : 0)}%</b></span><span class="${J.noneH ? 'warn' : ''}">ไม่ระบุงาน <b>${fmt(J.totalH ? J.noneH / J.totalH * 100 : 0)}%</b></span></div>
-    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>จ็อบ / งาน</th><th class="num">OT (ชม.)</th><th class="num">% ของ OT</th><th class="num">คน</th><th class="num">วัน-คน</th><th>แผนกหลัก</th></tr></thead><tbody id="jobBody">${jobRows(J)}</tbody></table></div></section>`;
+    ${covTable(J)}
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>จ็อบ / งาน</th><th class="num">OT (ชม.)</th><th class="num">% ของ OT</th><th class="num">คน</th><th>แผนกหลัก</th></tr></thead><tbody id="jobBody">${jobRows(J)}</tbody></table></div></section>`;
 }
+// การกรอกจ็อบแยกแผนก — ช่วยให้รู้ว่าแผนกไหนยังไม่กรอกเลขจ็อบ
+function covTable(J) {
+  const rows = Object.entries(J.cov).map(([d, c]) => { const t = c.job + c.text + c.none; return { d, t, job: t ? c.job / t * 100 : 0, text: t ? c.text / t * 100 : 0, none: t ? c.none / t * 100 : 0, noneH: c.none }; })
+    .filter(r => r.t > 0).sort((a, b) => b.noneH - a.noneH);
+  if (rows.length < 2) return '';
+  return `<details class="cov"><summary>การกรอกเลขจ็อบแยกแผนก — แผนกที่ OT ยัง<b>ไม่ระบุงาน</b>มากที่สุด: ${rows.slice(0, 3).filter(r => r.noneH > 0).map(r => `${esc(r.d)} ${fmt(r.none, 0)}%`).join(' · ') || '—'}</summary>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>แผนก</th><th class="num">OT (ชม.)</th><th>สัดส่วนการระบุงาน</th><th class="num">ระบุเลขจ็อบ</th><th class="num">ข้อความ</th><th class="num">ไม่ระบุ</th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td><b>${esc(r.d)}</b></td><td class="num">${fmt(r.t)}</td><td><span class="stack3"><i style="width:${r.job}%;background:#257de0"></i><i style="width:${r.text}%;background:#9cc3ee"></i><i style="width:${r.none}%;background:#e57373"></i></span></td><td class="num">${fmt(r.job, 0)}%</td><td class="num">${fmt(r.text, 0)}%</td><td class="num ${r.none >= 20 ? 'warn strong' : ''}">${fmt(r.none, 0)}%</td></tr>`).join('')}
+    </tbody></table></div><div class="legend"><span><i style="background:#257de0"></i>ระบุเลขจ็อบ</span><span><i style="background:#9cc3ee"></i>ระบุเป็นข้อความ</span><span><i style="background:#e57373"></i>ไม่ระบุงาน</span></div></details>`;
+}
+function jobCsv() {
+  const J = S._jobs; if (!J) return;
+  const q = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+  const months = rangeOf(S.from || S.month, S.month);
+  const head = ['จ็อบ / งาน', 'OT รวม (ชม.)', '% ของ OT', 'จำนวนคน', 'แผนก (ชม.)', ...months.map(m => 'OT ' + mShort(m))];
+  const lines = [head.map(q).join(',')].concat(J.list.map(j => [j.label, Math.round(j.hours * 100) / 100, Math.round(j.pct * 100) / 100, j.nPeople,
+    Object.entries(j.depts).sort((a, b) => b[1] - a[1]).map(([d, h]) => `${d} ${Math.round(h * 10) / 10}`).join('; '), ...months.map(m => Math.round((j.months[m] || 0) * 100) / 100)].map(q).join(',')));
+  const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `OT_แยกจ็อบ_${rangeShort(S.from || S.month, S.month)}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+
 function openJob(key) {
   const j = (S._jobs.list || []).find(x => x.key === key); if (!j) return;
   const P = [...j.people.values()].sort((a, b) => b.hours - a.hours);
   $('#drawer').innerHTML = `<div class="ov" onclick="if(event.target===this)this.parentNode.innerHTML=''"><div class="sheet">
     <div class="card-h"><div><h2>${esc(j.label)}</h2><div class="muted">${fmt(j.hours)} ชม. · ${fmt(j.pct)}% ของ OT · ${P.length} คน · ${rangeLabel(S.from || S.month, S.month)}</div></div><button class="ghost" onclick="document.getElementById('drawer').innerHTML=''">ปิด ✕</button></div>
-    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>รหัส</th><th>ชื่อ</th><th>แผนก</th><th class="num">OT (ชม.)</th><th>วันที่</th></tr></thead><tbody>
-    ${P.map(p => `<tr class="click" data-emp="${esc(p.empId)}" data-edept="${esc(p.dept)}"><td>${esc(p.empId)}</td><td><span class="link">${esc(p.name)}</span></td><td>${esc(p.dept)}</td><td class="num strong">${fmt(p.hours)}</td><td class="note-c">${p.days.sort().map(d => `${+d.slice(8)}/${+d.slice(5, 7)}`).join(', ')}</td></tr>`).join('')}
+    <div class="jdet">
+      <div><h3>แยกตามแผนก</h3>${Object.entries(j.depts).sort((a, b) => b[1] - a[1]).map(([d, h]) => `<div class="jline"><span>${esc(d)}</span><span class="pbar"><i style="width:${h / j.hours * 100}%"></i></span><b>${fmt(h)} ชม.</b><small class="muted">${fmt(h / j.hours * 100, 0)}%</small></div>`).join('')}</div>
+      ${Object.keys(j.months).length > 1 ? `<div><h3>แยกตามเดือน</h3>${Object.keys(j.months).sort().map(m => `<div class="jline"><span>${mShort(m)}</span><span class="pbar"><i style="width:${j.months[m] / Math.max(...Object.values(j.months)) * 100}%"></i></span><b>${fmt(j.months[m])} ชม.</b></div>`).join('')}</div>` : ''}
+    </div>
+    <h3 class="ot-h">รายชื่อพนักงาน</h3>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>รหัส</th><th>ชื่อ</th><th>แผนก</th><th class="num">OT (ชม.)</th><th class="num">% ของจ็อบ</th><th>วันที่ทำ</th></tr></thead><tbody>
+    ${P.map(p => `<tr class="click" data-emp="${esc(p.empId)}" data-edept="${esc(p.dept)}"><td>${esc(p.empId)}</td><td><span class="link">${esc(p.name)}</span></td><td>${esc(p.dept)}</td><td class="num strong">${fmt(p.hours)}</td><td class="num">${fmt(p.hours / j.hours * 100, 0)}%</td><td class="note-c">${p.days.sort().map(d => `${+d.slice(8)}/${+d.slice(5, 7)}`).join(', ')}</td></tr>`).join('')}
     </tbody></table></div></div></div>`;
   bindEmp();
 }
@@ -928,8 +1015,8 @@ function top5(recs, title, val, label) {
 
 function empTable(recs) {
   recs = recs.slice().sort((a, b) => b.ot - a.ot);
-  return `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>รหัส</th><th>ชื่อ</th><th class="num">OT (ชม.)</th><th class="num">วันที่ทำ OT</th><th class="num">มาสาย</th><th class="num">ขาดงาน</th><th class="num">ลากิจ</th><th class="num">ลาป่วย</th><th class="num">พักร้อน</th></tr></thead>
-    <tbody>${recs.map(r => `<tr class="click" data-emp="${esc(r.empId)}" data-edept="${esc(r.dept)}"><td>${esc(r.empId)}</td><td><span class="link">${esc(r.name)}</span></td><td class="num strong">${fmt(r.ot)}</td><td class="num">${fmt(r.otDays, 0)}</td><td class="num ${r.late ? 'warn' : ''}">${fmt(r.late, 0)}</td><td class="num ${r.absentDays || r.absentHours ? 'warn' : ''}">${r.absentDays || r.absentHours ? daysTxt(r.absentDays, r.absentHours) : '0'}</td><td class="num">${fmt(r.personal)}</td><td class="num">${fmt(r.sick)}</td><td class="num">${fmt(r.vacation)}</td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>รหัส</th><th>ชื่อ</th><th class="num">OT (ชม.)</th><th class="num">% OT*</th><th class="num">วันที่ทำ OT</th><th class="num">มาสาย</th><th class="num">ขาดงาน</th><th class="num">ลากิจ</th><th class="num">ลาป่วย</th><th class="num">พักร้อน</th></tr></thead>
+    <tbody>${recs.map(r => `<tr class="click" data-emp="${esc(r.empId)}" data-edept="${esc(r.dept)}"><td>${esc(r.empId)}</td><td><span class="link">${esc(r.name)}</span></td><td class="num strong">${fmt(r.ot)}</td><td class="num">${pctBar(empPct(r, S.from || S.month, S.month))}</td><td class="num">${fmt(r.otDays, 0)}</td><td class="num ${r.late ? 'warn' : ''}">${fmt(r.late, 0)}</td><td class="num ${r.absentDays || r.absentHours ? 'warn' : ''}">${r.absentDays || r.absentHours ? daysTxt(r.absentDays, r.absentHours) : '0'}</td><td class="num">${fmt(r.personal)}</td><td class="num">${fmt(r.sick)}</td><td class="num">${fmt(r.vacation)}</td></tr>`).join('')}</tbody></table></div><div class="muted" style="font-size:12px;margin-top:6px">* % OT ต่อคน = ชั่วโมง OT ÷ (วันทำงานปกติ × 8 ชม.) · วันทำงานปกติ = จ.–ศ. ไม่รวมวันหยุดบริษัท นับตั้งแต่วันเริ่มงาน (เดือนปัจจุบันนับถึงเมื่อวาน)</div>`;
 }
 function empBars(recs) {
   const rows = recs.filter(r => r.ot > 0).sort((a, b) => b.ot - a.ot).slice(0, 15);
@@ -985,6 +1072,7 @@ function openEmp(dept, empId, month) {
     <div class="cal-nav"><button class="ghost" id="pm" ${prev ? '' : 'disabled'}>‹ ${prev ? mShort(prev) : ''}</button><b>${mLong(month)}</b><button class="ghost" id="nm" ${next ? '' : 'disabled'}>${next ? mShort(next) : ''} ›</button></div>
     <div class="cal-sum">
       <div><span>OT รวม</span><b>${fmt(otDays.reduce((s, d) => s + d.ot, 0))} ชม.</b></div>
+      <div><span>% OT ต่อชม.ทำงานปกติ</span><b>${fmt(empPct({ empId: String(empId), ot: otDays.reduce((s, d) => s + d.ot, 0) }, month, month))}%</b></div>
       <div><span>วันที่ทำ OT</span><b>${otDays.length} วัน</b></div>
       <div><span>มาสาย</span><b>${fmt(rec.late || 0, 0)} ครั้ง</b></div>
       <div><span>ขาดงาน</span><b>${daysTxt(rec.absentDays || 0, rec.absentHours || 0)}</b></div>
@@ -1019,6 +1107,6 @@ function bindTips() {
 }
 
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#drawer')) $('#drawer').innerHTML = ''; });
-(function boot() { let code = ''; try { code = findCode(sessionStorage.getItem(MODE + 'OK')); } catch (e) {} if (code) { S.scope = ACCESS[code]; start(); } else showLogin(); })();
+(function boot() { let code = ''; try { code = sessionStorage.getItem(MODE + 'OK') || ''; } catch (e) {} if (code && Object.prototype.hasOwnProperty.call(ACCESS, code)) { S.key = code; S.scope = ACCESS[code]; start(); } else showLogin(); })();
 
 </script></body></html>
