@@ -114,6 +114,14 @@ input[type=date]{padding:7px 10px;border:1px solid var(--line);border-radius:8px
 .tbl em{font-style:normal;font-size:11px;border-radius:5px;padding:1px 5px}
 .backlog{margin-top:12px;border-top:1px dashed var(--line);padding-top:10px}.backlog summary{cursor:pointer;font-size:13.5px;color:var(--ink2)}.backlog summary b{color:var(--warn)}
 .okSum{cursor:pointer;font-size:14.5px}
+.nbtn{background:none;border:0;color:inherit;font:inherit;font-weight:700;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px;padding:2px 8px;border-radius:6px}.nbtn:hover,.nbtn.on{background:#fdecea}
+.sdbox{border-left:4px solid var(--c);background:#fafbfd;padding:10px 12px;border-radius:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;text-align:left}
+.sdp{background:#fff;border:1px solid var(--line);border-radius:8px;padding:5px 9px;cursor:pointer}.sdp:hover{border-color:var(--c);box-shadow:0 1px 6px rgba(0,0,0,.08)}
+.catSum{cursor:pointer;list-style:none}.catSum::-webkit-details-marker{display:none}
+.catd .tog::after{content:'▾ ย่อ';font-size:12.5px;color:#8a94a6;margin-left:10px;font-weight:500}
+.catd:not([open]) .tog::after{content:'▸ แสดงรายชื่อ'}
+.catd:not([open])>summary{margin-bottom:0}
+.catbar{display:flex;gap:8px;justify-content:flex-end;margin:6px 0 10px}
 .pbar{display:inline-block;width:46px;height:6px;background:#eef1f5;border-radius:3px;margin-right:6px;vertical-align:middle;overflow:hidden}.pbar i{display:block;height:100%;background:#257de0;border-radius:3px}
 .jsearch{padding:8px 12px;border:1px solid var(--line);border-radius:8px;font-family:inherit;font-size:14px;min-width:220px}
 .jsum{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:var(--ink2);margin-bottom:8px}.jsum b{color:var(--ink)}.jsum .warn b{color:var(--warn)}
@@ -749,8 +757,9 @@ function renderDay() {
   ${noData ? `<div class="warnbox">ยังไม่มีข้อมูลเวลาสแกนของวันนี้ (นำเข้าใบลงเวลาล่าสุดถึง ${thDate(S.lastScan)}) — หมวด "ทำโอทีแต่ไม่ได้ขอ" และ "อนุมัติแต่ไม่ได้ทำ" จะยังไม่ถูกต้อง</div>` : ''}
   <section class="dcats">${CATS.map((c, i) => `<a class="dcat" href="#cat-${c.k}" style="--c:${c.c}"><div class="dn2">${i + 1}</div><div><div class="dt">${c.t}</div><div class="dv">${R[c.k].length} <span>คน</span></div></div></a>`).join('')}</section>
   ${depts.length > 1 ? `<section class="card"><div class="card-h"><h2>สรุปแยกแผนก</h2></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>แผนก</th>${CATS.map((c, i) => `<th class="num">${i + 1}. ${c.t}</th>`).join('')}</tr></thead><tbody>
-    ${depts.map(d => `<tr><td><b>${esc(d)}</b></td>${CATS.map(c => { const n = R[c.k].filter(r => r.dept === d).length; return `<td class="num ${n ? 'warn strong' : ''}">${n || '–'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div></section>` : ''}
-  ${CATS.map((c, i) => `<section class="card" id="cat-${c.k}"><div class="card-h"><div><h2><span class="cbadge" style="background:${c.c}">${i + 1}</span>${c.t} <span class="muted">(${R[c.k].length} คน)</span></h2><div class="muted">${c.d}</div></div></div>${table(c)}${c.k === 'pending' ? backlog() : ''}</section>`).join('')}
+    ${depts.map(d => `<tr><td><b>${esc(d)}</b></td>${CATS.map(c => { const n = R[c.k].filter(r => r.dept === d).length; return `<td class="num ${n ? 'warn strong' : ''}">${n ? `<button type="button" class="nbtn" data-sd="${esc(d)}" data-sk="${c.k}" title="กดดูรายชื่อ">${n}</button>` : '–'}</td>`; }).join('')}</tr><tr class="sdrow" data-sdrow="${esc(d)}" hidden><td colspan="${CATS.length + 1}"></td></tr>`).join('')}</tbody></table></div><div class="muted no-print" style="font-size:12.5px;margin-top:6px">กดที่ตัวเลขเพื่อดูรายชื่อ · กดชื่อเพื่อเปิดปฏิทิน OT ของคนนั้น</div></section>` : ''}
+  <div class="catbar no-print"><button type="button" class="ghost" id="catOpen">ขยายรายชื่อทั้งหมด</button><button type="button" class="ghost" id="catClose">ย่อรายชื่อทั้งหมด</button></div>
+  ${CATS.map((c, i) => `<section class="card" id="cat-${c.k}"><details class="catd" ${R[c.k].length <= 10 ? 'open' : ''}><summary class="card-h catSum"><div><h2><span class="cbadge" style="background:${c.c}">${i + 1}</span>${c.t} <span class="muted">(${R[c.k].length} คน)</span><span class="tog"></span></h2><div class="muted">${c.d}</div></div></summary>${table(c)}${c.k === 'pending' ? backlog() : ''}</details></section>`).join('')}
   ${R.okDone.length ? `<section class="card"><details><summary class="okSum"><b>คำขอที่อนุมัติแล้ว และทำ OT ตามที่ขอ</b> <span class="muted">(${R.okDone.length} คน) — ดูชื่อผู้อนุมัติและเวลาอนุมัติ</span></summary>
     <div class="tbl-wrap"><table class="tbl"><thead><tr><th>แผนก</th><th>รหัส</th><th>ชื่อ</th><th>วันที่ทำ OT</th><th>เวลาเข้า–ออก</th><th class="num">OT (ชม.)</th><th>ขอเมื่อ</th><th>ผู้อนุมัติ / เวลา</th><th>งาน</th></tr></thead><tbody>
     ${R.okDone.map(r => `<tr class="click" data-emp="${esc(r.empId)}" data-edept="${esc(r.dept)}"><td>${esc(r.dept)}</td><td>${esc(r.empId)}</td><td><span class="link">${esc(r.name)}</span></td><td>${workDate(iso)}</td><td>${esc(r.tin || '–')} – ${esc(r.tout || '–')}</td><td class="num strong">${fmt(r.ot)}</td><td>${tStamp(r.q.requestedAt)}${advTag(r.q)}</td><td>${decided(r.q)}</td><td class="note-c">${esc(r.q.note || '')}</td></tr>`).join('')}
@@ -762,7 +771,26 @@ function renderDay() {
   $('#dNext').onclick = () => { S.day = shiftDay(1); render(); };
   $('#dLast').onclick = () => { S.day = S.lastScan; render(); };
   $('#refresh').onclick = () => { dayCache.clear(); start(); };
-  $('#print').onclick = () => window.print();
+  $('#print').onclick = () => { document.querySelectorAll('details.catd').forEach(d => d.open = true); window.print(); };
+  // ย่อ/ขยายรายชื่อแต่ละหมวด
+  const _co = $('#catOpen'), _cc = $('#catClose');
+  if (_co) _co.onclick = () => document.querySelectorAll('details.catd').forEach(d => d.open = true);
+  if (_cc) _cc.onclick = () => document.querySelectorAll('details.catd').forEach(d => d.open = false);
+  document.querySelectorAll('a.dcat').forEach(a => a.addEventListener('click', () => { const d = document.querySelector(a.getAttribute('href') + ' details.catd'); if (d) d.open = true; }));
+  // กดตัวเลขในตารางสรุปแยกแผนก → แสดงรายชื่อใต้แถวแผนกนั้น
+  document.querySelectorAll('.nbtn').forEach(b => b.onclick = (e) => {
+    e.stopPropagation();
+    const d = b.dataset.sd, k = b.dataset.sk;
+    const tr = [...document.querySelectorAll('tr.sdrow')].find(x => x.dataset.sdrow === d); if (!tr) return;
+    const wasOpen = !tr.hidden && tr.dataset.k === k;
+    document.querySelectorAll('tr.sdrow').forEach(x => { x.hidden = true; x.dataset.k = ''; });
+    document.querySelectorAll('.nbtn.on').forEach(x => x.classList.remove('on'));
+    if (wasOpen) return;
+    const c = CATS.find(x => x.k === k) || {}; const L = R[k].filter(r => r.dept === d);
+    tr.dataset.k = k; tr.hidden = false; b.classList.add('on');
+    tr.firstElementChild.innerHTML = `<div class="sdbox" style="--c:${c.c}"><b>${esc(d)} · ${c.t}</b> <span class="muted">(${L.length} คน)</span>${L.map(r => `<span class="sdp" data-emp="${esc(r.empId)}" data-edept="${esc(r.dept)}"><b>${esc(r.name)}</b> <small class="muted">${esc(r.empId)} · ${(r.tin || r.tout) ? esc((r.tin || '–') + '–' + (r.tout || '–')) : 'ไม่มีเวลาสแกน'}${r.ot ? ' · OT ' + fmt(r.ot) + ' ชม.' : ''}${(r.q && r.q.note) ? ' · ' + esc(r.q.note) : ''}</small></span>`).join('')}</div>`;
+    tr.querySelectorAll('[data-emp]').forEach(el => el.onclick = (ev) => { ev.stopPropagation(); openEmp(el.dataset.edept, el.dataset.emp, iso.slice(0, 7)); });
+  });
   $('#chpw').onclick = openChPw;
   $('#logout').onclick = () => { try { sessionStorage.removeItem(MODE + 'OK'); } catch (e) {} showLogin(); };
   document.querySelectorAll('.chip[data-g]').forEach(b => b.onclick = () => { S.group = b.dataset.g; render(); });
