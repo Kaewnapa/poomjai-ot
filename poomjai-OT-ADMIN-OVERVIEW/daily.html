@@ -671,9 +671,12 @@ function dailyReport(iso) {
   S.requests.filter(q => q.date === iso && q.status !== 'cancelled').forEach(q => {
     const p = req[q.empId]; if (!p || String(q.requestedAt || '') > String(p.requestedAt || '')) req[q.empId] = q; });
   const out = { noReq: [], rejected: [], noShow: [], pending: [], cancelled: [], okDone: [] };
+  // ขอโอทีย้อนหลัง (ขอหลังวันที่ทำ OT) = ถือว่าไม่ได้ขอ — กะดึกให้ขอได้ถึง 08:00 ของวันถัดไป
+  const isRetro = (q, shift) => { if (!q || !q.requestedAt || !q.date) return false; const t = new Date(q.requestedAt); if (isNaN(t)) return false;
+    const lim = new Date(q.date + 'T00:00:00'); lim.setDate(lim.getDate() + 1); if ((shift || q.shift) === 'night') lim.setHours(8, 0, 0, 0); return t >= lim; };
   people.forEach(r => {
-    const d = dayInfo(r.dept, r.empId, iso); const q = req[r.empId];
-    const base = { dept: r.dept, empId: r.empId, name: r.name, tin: d.tin || '', tout: d.tout || '', ot: d.ot || 0, shift: d.shift, note: d.note || '', lt: d.lt, q };
+    const d = dayInfo(r.dept, r.empId, iso); const q0 = req[r.empId]; const retro = isRetro(q0, d.shift); const q = retro ? null : q0;
+    const base = { dept: r.dept, empId: r.empId, name: r.name, tin: d.tin || '', tout: d.tout || '', ot: d.ot || 0, shift: d.shift, note: d.note || '', lt: d.lt, q, retroQ: retro ? q0 : null };
     if (!q) { if (d.ot > 0) out.noReq.push(base); return; }
     if (q.status === 'rejected') out.rejected.push(base);
     else if (q.status === 'pending') out.pending.push(base);
@@ -681,7 +684,7 @@ function dailyReport(iso) {
     else if (q.status === 'approved') out.okDone.push(base);
   });
   // คำขอของคนที่ไม่อยู่ในรายชื่อเดือนนั้น (กันตกหล่น)
-  Object.values(req).forEach(q => { if (deptOf[q.empId]) return; if (!inV({ dept: q.reqDept })) return;
+  Object.values(req).forEach(q => { if (deptOf[q.empId]) return; if (!inV({ dept: q.reqDept })) return; if (isRetro(q)) return;
     const base = { dept: q.reqDept, empId: q.empId, name: q.name || q.empId, tin: '', tout: '', ot: 0, note: '', q };
     if (q.status === 'rejected') out.rejected.push(base); else if (q.status === 'pending') out.pending.push(base); else if (q.status === 'approved') out.noShow.push(base); });
   // 5. คำขอที่ถูกยกเลิก (ของวันนั้น) — ยกเลิกล่าสุดต่อคน และไม่มีคำขอใหม่มาแทน
@@ -718,7 +721,7 @@ function renderDay() {
   const noData = iso > S.lastScan;
   const shiftDay = (n) => { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const CATS = [
-    { k: 'noReq', t: 'ทำโอที แต่ไม่ได้ขอโอที', c: '#c62828', d: 'มีเวลาสแกนที่ได้ OT แต่ไม่มีคำขอโอทีของวันนี้ในระบบ' },
+    { k: 'noReq', t: 'ทำโอที แต่ไม่ได้ขอโอที', c: '#c62828', d: 'มีเวลาสแกนที่ได้ OT แต่ไม่มีคำขอโอทีของวันนี้ในระบบ — รวมคนที่ขอโอทีย้อนหลัง (ขอหลังวันที่ทำ) ซึ่งถือว่าไม่ได้ขอ' },
     { k: 'rejected', t: 'ขอโอทีแล้ว หัวหน้าไม่อนุมัติ', c: '#7b61c9', d: 'คำขอถูกหัวหน้างานปฏิเสธ' },
     { k: 'noShow', t: 'ขอโอทีแล้ว (อนุมัติ) แต่ไม่ได้ทำ', c: '#e07b00', d: 'อนุมัติแล้ว แต่เวลาสแกนไม่ได้ OT' },
     { k: 'pending', t: 'ขอโอทีแล้ว หัวหน้ายังไม่ตอบกลับ', c: '#1b64be', d: 'คำขอยังค้างสถานะ "รออนุมัติ" — หัวหน้างานยังไม่ได้ดำเนินการ' },
@@ -733,7 +736,8 @@ function renderDay() {
       pending: '<th>เวลาเข้า–ออก</th><th class="num">OT (ชม.)</th><th>ขอเมื่อ</th><th>รอมาแล้ว</th><th>งาน</th>',
       cancelled: '<th>เวลาเข้า–ออก</th><th class="num">OT (ชม.)</th><th>ขอเมื่อ</th><th>ยกเลิกโดย / เวลา</th><th>ก่อน 18:00</th><th>งาน</th>' }[c.k];
     const row = (r) => { const q = r.q || {}; const wait = q.requestedAt ? Math.floor((Date.now() - new Date(q.requestedAt)) / 3600000) : 0;
-      const cells = { noReq: `<td>${time(r)}</td><td class="num strong">${fmt(r.ot)}</td><td class="note-c">${esc(r.note)}</td>`,
+      const RST = { approved: 'อนุมัติแล้ว', pending: 'รออนุมัติ', rejected: 'ไม่อนุมัติ' };
+      const cells = { noReq: `<td>${time(r)}</td><td class="num strong">${fmt(r.ot)}</td><td class="note-c">${esc(r.note)}${r.retroQ ? `${r.note ? '<br>' : ''}<em class="t-a">ขอโอทีย้อนหลัง</em> <small class="muted">ขอเมื่อ ${tStamp(r.retroQ.requestedAt)} · ${RST[r.retroQ.status] || r.retroQ.status || ''}${r.retroQ.note ? ' · ' + esc(r.retroQ.note) : ''}</small>` : ''}</td>`,
         rejected: `<td>${time(r)}</td><td class="num">${r.ot ? fmt(r.ot) : '–'}</td><td>${tStamp(q.requestedAt)}${advTag(q)}</td><td>${decided(q)}</td><td class="note-c">${esc(q.note || '')}</td>`,
         noShow: `<td>${time(r)}${r.lt ? ` <em class="t-l">${LTX[r.lt] || r.lt}</em>` : ''}</td><td>${tStamp(q.requestedAt)}${advTag(q)}</td><td>${decided(q)}</td><td class="note-c">${esc(q.note || '')}</td><td class="note-c">${esc(r.note)}${q.noShowAck ? ' <em class="t-h">หัวหน้ารับทราบแล้ว</em>' : ''}</td>`,
         pending: `<td>${time(r)}</td><td class="num">${r.ot ? fmt(r.ot) : '–'}</td><td>${tStamp(q.requestedAt)}${advTag(q)}</td><td class="warn">${wait >= 48 ? Math.floor(wait / 24) + ' วัน' : wait + ' ชม.'}</td><td class="note-c">${esc(q.note || '')}</td>`,
@@ -788,7 +792,7 @@ function renderDay() {
     if (wasOpen) return;
     const c = CATS.find(x => x.k === k) || {}; const L = R[k].filter(r => r.dept === d);
     tr.dataset.k = k; tr.hidden = false; b.classList.add('on');
-    tr.firstElementChild.innerHTML = `<div class="sdbox" style="--c:${c.c}"><b>${esc(d)} · ${c.t}</b> <span class="muted">(${L.length} คน)</span>${L.map(r => `<span class="sdp" data-emp="${esc(r.empId)}" data-edept="${esc(r.dept)}"><b>${esc(r.name)}</b> <small class="muted">${esc(r.empId)} · ${(r.tin || r.tout) ? esc((r.tin || '–') + '–' + (r.tout || '–')) : 'ไม่มีเวลาสแกน'}${r.ot ? ' · OT ' + fmt(r.ot) + ' ชม.' : ''}${(r.q && r.q.note) ? ' · ' + esc(r.q.note) : ''}</small></span>`).join('')}</div>`;
+    tr.firstElementChild.innerHTML = `<div class="sdbox" style="--c:${c.c}"><b>${esc(d)} · ${c.t}</b> <span class="muted">(${L.length} คน)</span>${L.map(r => `<span class="sdp" data-emp="${esc(r.empId)}" data-edept="${esc(r.dept)}"><b>${esc(r.name)}</b> <small class="muted">${esc(r.empId)} · ${(r.tin || r.tout) ? esc((r.tin || '–') + '–' + (r.tout || '–')) : 'ไม่มีเวลาสแกน'}${r.ot ? ' · OT ' + fmt(r.ot) + ' ชม.' : ''}${(r.q && r.q.note) ? ' · ' + esc(r.q.note) : ''}</small>${r.retroQ ? ' <em class="t-a">ขอย้อนหลัง</em>' : ''}</span>`).join('')}</div>`;
     tr.querySelectorAll('[data-emp]').forEach(el => el.onclick = (ev) => { ev.stopPropagation(); openEmp(el.dataset.edept, el.dataset.emp, iso.slice(0, 7)); });
   });
   $('#chpw').onclick = openChPw;
